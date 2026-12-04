@@ -76,6 +76,7 @@ class StrategyRegistry(
                     HawaiiChemicalLayoutStrategy(),
                     HomeBrewOhioLayoutStrategy(),
                     HomeScienceToolsLayoutStrategy(),
+                    ImpactWaterLayoutStrategy(),
                     IndustriasCorySasLayoutStrategy(),
                     InterconChemicalLayoutStrategy(),
                     IsssCoLtdLayoutStrategy(),

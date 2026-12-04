@@ -285,11 +285,11 @@ Prices support three decimal places. JSON numbers omit unnecessary trailing
 zeroes, so `265.250` may be represented as `265.25` without losing value.
 
 The bundled defaults were most recently refreshed from **Master List
-11.16.26.xlsx**. The bundle contains 302 active customers, 634 item descriptions,
+12.04.26.xlsx**. The bundle contains 303 active customers, 634 item descriptions,
 499 priced items, 659 GL-account mappings, 70 quantity-discount IDs, and 62
-quantity-discount rules. Compared with 10.06.26, the master adds EDVOTEK and
-CARROWAY HOLDINGS and removes four customer records. Items, GL mappings,
-discounts, and the source dimensions sheet were unchanged. Existing customer
+quantity-discount rules. Compared with 11.16.26, the master reactivates
+`IMPACT WATER`. Items, GL mappings, discounts, and the source dimensions
+sheet were unchanged. Existing customer
 layout strategies remain in the codebase so a later master-list refresh can
 reactivate those customers.
 When a retained layout recognizes a customer that is absent from the active

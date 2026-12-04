@@ -371,6 +371,13 @@
         "priceLevel": "DIST + 50%"
     },
     {
+        "id": "IMPACT WATER",
+        "name": "IMPACT WATER FOUNDATION",
+        "terms": "Prepaid",
+        "shipVia": "UPS INTX",
+        "priceLevel": "DIST + 100%"
+    },
+    {
         "id": "INDUSTRIAS CORY SAS",
         "name": "INDUSTRIAS CORY SAS",
         "terms": "Prepaid",
