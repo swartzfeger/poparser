@@ -140,7 +140,8 @@ class StrategyRegistry(
                     WebbChemicalAndPaperLayoutStrategy(),
                     WestlabLayoutStrategy(),
                     WilkemScientificLayoutStrategy(),
-                    WilkensAndersonLayoutStrategy()
+                    WilkensAndersonLayoutStrategy(),
+                    YuYuInstrumentLayoutStrategy()
 
                 )
             )

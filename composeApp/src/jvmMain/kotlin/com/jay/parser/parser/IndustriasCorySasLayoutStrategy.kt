@@ -3,6 +3,7 @@ package com.jay.parser.parser
 import com.jay.parser.mappers.ItemMapper
 import com.jay.parser.pdf.ParsedPdfFields
 import com.jay.parser.pdf.ParsedPdfItem
+import kotlin.math.abs
 
 class IndustriasCorySasLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
 
@@ -42,7 +43,48 @@ class IndustriasCorySasLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
             state = shipTo.state,
             zip = shipTo.zip,
             terms = parseTerms(clean),
-            items = parseItems(clean)
+            items = parseItems(restoreOverflowAmounts(clean))
+        )
+    }
+
+    private fun restoreOverflowAmounts(lines: List<String>): List<String> {
+        val header = lines.indexOfFirst { normalize(it) == "REFERENCEPRODUCTNAMEQUANTITYPRICE" }
+        val amountHeader = lines.indexOfFirst { it.equals("Amount", ignoreCase = true) }
+        if (header < 0 || amountHeader <= header) return lines
+
+        val rows = (header + 1 until amountHeader).asSequence()
+            .takeWhile { !normalize(lines[it]).startsWith("SUBTOTAL") }
+            .mapNotNull { index -> ROW_WITHOUT_AMOUNT.matchEntire(lines[index])?.let { index to it } }
+            .toList()
+        if (rows.isEmpty()) return lines
+
+        // Excel prints the extension values in row order on the overflow page.
+        // Require every price × quantity to agree before reconstructing the missing column.
+        val amounts = lines.drop(amountHeader + 1).take(rows.size)
+        if (amounts.size != rows.size) return lines
+        for ((entry, amountText) in rows.zip(amounts)) {
+            if (!AMOUNT.matches(amountText)) return lines
+            val (_, match) = entry
+            val quantity = match.groupValues[1].toDoubleOrNull() ?: return lines
+            val price = parseMoney(match.groupValues[2]) ?: return lines
+            val extension = parseMoney(amountText.removePrefix("$")) ?: return lines
+            if (quantity <= 0 || abs(quantity * price - extension) > 0.005) return lines
+        }
+        return lines.toMutableList().apply {
+            rows.zip(amounts).forEach { (entry, amount) ->
+                this[entry.first] = "${this[entry.first]} $amount"
+            }
+        }
+    }
+
+    private companion object {
+        const val DECIMAL_COMMA_MONEY = """(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"""
+        const val LEGACY_MONEY = """[\d,]+(?:\.\d+)?"""
+        val ROW_WITHOUT_AMOUNT = Regex("""^[A-Z0-9]+(?:-[A-Z0-9]+)+\s+(\d+)\s+\$($DECIMAL_COMMA_MONEY)$""", RegexOption.IGNORE_CASE)
+        val AMOUNT = Regex("""\$$DECIMAL_COMMA_MONEY""")
+        val ITEM_ROW = Regex(
+            """^([A-Z0-9-]+)\s+(\d+)\s+\$($DECIMAL_COMMA_MONEY|$LEGACY_MONEY)\s+\$(?:$DECIMAL_COMMA_MONEY|$LEGACY_MONEY)$""",
+            RegexOption.IGNORE_CASE
         )
     }
 
@@ -91,10 +133,7 @@ class IndustriasCorySasLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
         for (i in lines.indices) {
             val line = lines[i].trim()
 
-            val match = Regex(
-                """^([A-Z0-9-]+)\s+(\d+)\s+\$([\d,]+(?:\.\d+)?|\d+,\d+)\s+\$([\d,]+(?:\.\d+)?|\d+,\d+)$""",
-                RegexOption.IGNORE_CASE
-            ).find(line) ?: continue
+            val match = ITEM_ROW.matchEntire(line) ?: continue
 
             val sku = match.groupValues[1].trim().uppercase()
             val quantity = match.groupValues[2].toDoubleOrNull() ?: continue
@@ -141,7 +180,7 @@ class IndustriasCorySasLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
 
     private fun looksLikeNoise(line: String): Boolean {
         val text = normalize(line)
-        return text.startsWith("REFERENCEPRODUCTNAMEQUANTITYPRICEAMOUNT") ||
+        return text.startsWith("REFERENCEPRODUCTNAMEQUANTITYPRICE") ||
                 text.startsWith("SUBTOTAL") ||
                 text.startsWith("TAX") ||
                 text.startsWith("TOTAL") ||

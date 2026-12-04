@@ -46,6 +46,23 @@ class PdfTextExtractor {
                 if (looksLikePinetree(firstPageLines)) {
                     return extractPlainLines(document)
                 }
+                val coryHeader = firstPageLines.joinToString("") { it.text }
+                    .uppercase().replace(Regex("""[^A-Z0-9]"""), "")
+                if (coryHeader.contains("PURCHASEORDERNOIM") &&
+                    coryHeader.contains("INDUSTRIASCORYSAS") &&
+                    coryHeader.contains("REFERENCEPRODUCTNAMEQUANTITYPRICE")
+                ) {
+                    // Excel can print the Amount column on a separate page at the same Y coordinates.
+                    return (1..document.pages.count).flatMap { page ->
+                        val pageStripper = PositionTextStripper().apply {
+                            sortByPosition = true
+                            startPage = page
+                            endPage = page
+                        }
+                        pageStripper.getText(document)
+                        groupIntoLines(pageStripper.tokens)
+                    }
+                }
             }
 
             val stripper = PositionTextStripper()
