@@ -291,22 +291,27 @@ class OrderEnricher {
             return rawQuantity
         }
 
-        /*
-         * Eisco ERP-style POs can already send pack/case quantities for these
-         * SKUs. Do not divide them by the quantity embedded in the SKU.
-         *
-         * 150-500V-100 comes in as UOM PK500 with quantity 1.
-         * 185-12V-100 comes in as EA with quantity 10 and should remain 10.
-         * SPC-GEN-2V is a complete two-vial genetics kit, priced per kit.
-         * Its EA quantity is kits, not individual vials; 600 stays 600.
-        */
-        if (customerId == "EISCO SCI" && normalizedSku in setOf(
-                "150-500V-100",
-                "185-12V-100",
-                "SPC-GEN-2V"
-            )
-        ) {
-            return rawQuantity
+        if (customerId == "EISCO SCI") {
+            // Preserve existing Eisco pack and kit exceptions, including on older POs without UOM.
+            if (normalizedSku in setOf("150-500V-100", "185-12V-100", "SPC-GEN-2V")) {
+                return rawQuantity
+            }
+
+            val divisor = getSkuUomDivisor(normalizedSku)
+            if (divisor == null || divisor <= 1) return rawQuantity
+
+            val normalizedUom = sourceUom?.trim()?.uppercase()
+            if (normalizedUom == "PK$divisor") return rawQuantity
+
+            // EA can mean either a vial or a complete pack. Only skip conversion
+            // when the PO price matches the master pack price within cent rounding.
+            if (normalizedUom == "EA" && sourceUnitPrice != null && sourceUnitPrice > 0.0 &&
+                mappedUnitPrice > 0.0 && kotlin.math.abs(sourceUnitPrice - mappedUnitPrice) < 0.01
+            ) {
+                return rawQuantity
+            }
+
+            return rawQuantity / divisor
         }
 
         /*
