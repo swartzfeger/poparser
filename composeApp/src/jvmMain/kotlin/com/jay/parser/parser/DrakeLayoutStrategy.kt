@@ -2,8 +2,9 @@ package com.jay.parser.parser
 
 import com.jay.parser.mappers.ItemMapper
 import com.jay.parser.pdf.ParsedPdfFields
+import com.jay.parser.pdf.PdfLine
 
-class DrakeLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
+class DrakeLayoutStrategy : BaseLayoutStrategy(), PositionedLayoutStrategy {
 
     override val name: String = "Drake"
 
@@ -49,35 +50,34 @@ class DrakeLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
         )
     }
 
+    override fun parsePositioned(lines: List<PdfLine>): ParsedPdfFields {
+        val parsed = parse(lines.map(PdfLine::text))
+        val labelIndex = lines.indexOfFirst { it.tokens.isNotEmpty() && PO_LABEL.matches(it.text.trim()) }
+        if (labelIndex < 0) return parsed
+
+        val label = lines[labelIndex].tokens
+        val labelY = label.first().y
+        val left = label.minOf { it.x } - 4f
+        val right = label.maxOf { it.x + it.width } + 4f
+
+        // The ordered-by address prints between the PO label and number in reading order.
+        // Look directly beneath the label, not in the left-hand address column.
+        val value = lines.asSequence().drop(labelIndex + 1)
+            .map { line -> line.tokens.filter { it.x in left..right && it.y - labelY in 0f..25f } }
+            .firstOrNull { it.isNotEmpty() }
+            ?.sortedBy { it.x }
+            ?.joinToString("") { it.text.trim() }
+        return parsed.copy(orderNumber = value?.takeIf(PO_NUMBER::matches))
+    }
+
     private fun findOrderNumber(lines: List<String>): String? {
-        val poLabelIndex = lines.indexOfFirst {
-            it.equals("Purchase Order No.", ignoreCase = true)
-        }
+        findFirstMatch(lines, INLINE_PO)?.let { return it }
 
-        if (poLabelIndex != -1) {
-            for (i in (poLabelIndex + 1)..minOf(poLabelIndex + 4, lines.lastIndex)) {
-                val line = lines[i].trim()
-                val match = Regex("""\b\d{4,}\b""").find(line)
-                if (match != null) return match.value
-            }
-        }
-
-        val shipToIndex = lines.indexOfFirst {
-            it.equals("Ship To:", ignoreCase = true) ||
-                    it.equals("Ship To", ignoreCase = true)
-        }
-
-        if (shipToIndex != -1 && shipToIndex + 1 < lines.size) {
-            val line = lines[shipToIndex + 1].trim()
-            if (line.matches(Regex("""\d{4,}"""))) {
-                return line
-            }
-        }
-
-        return findFirstMatch(
-            lines,
-            Regex("""Purchase Order No\.?\s*:?\s*([A-Z0-9-]+)""", RegexOption.IGNORE_CASE)
-        )
+        val labelIndex = lines.indexOfFirst(PO_LABEL::matches)
+        if (labelIndex < 0) return null
+        val next = lines.getOrNull(labelIndex + 1) ?: return null
+        val value = if (PO_BOX.matches(next)) lines.getOrNull(labelIndex + 2) else next
+        return value?.takeIf(PO_NUMBER::matches)
     }
 
     private fun findTerms(lines: List<String>): String? {
@@ -370,6 +370,13 @@ class DrakeLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
                 u.contains("AIRPORT") ||
                 u.contains("COTTONWOOD") ||
                 u.contains("86326")
+    }
+
+    private companion object {
+        val PO_LABEL = Regex("""Purchase\s+Order\s+No\.?\s*:?""", RegexOption.IGNORE_CASE)
+        val INLINE_PO = Regex("""\bPurchase\s+Order\s+No\.?\s*:?\s*(\d{4,})$""", RegexOption.IGNORE_CASE)
+        val PO_NUMBER = Regex("""\d{4,}""")
+        val PO_BOX = Regex("""P\.?\s*O\.?\s+Box\s+\d+""", RegexOption.IGNORE_CASE)
     }
 
     private data class ShipToBlock(
