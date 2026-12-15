@@ -1,6 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
-val appVersion = "1.9.6"
+val appVersion = "2.0.0"
 val appVendor = "Jay Swartzfeger"
 val appCopyright = "© 2026 Precision Laboratories"
 val appBaseName = "PO Parser"
@@ -64,6 +64,7 @@ compose.desktop {
         mainClass = "com.jay.parser.MainKt"
 
         nativeDistributions {
+            modules("java.net.http", "java.prefs")
             // This controls the app/bundle name users see.
             packageName = appDisplayName
             packageVersion = appVersion

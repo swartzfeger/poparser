@@ -47,6 +47,13 @@ Do not calculate pricing or packaging from the raw PO quantity when
 `quantityForExport` has been normalized for UOM. Both must use the same resolved
 quantity.
 
+AI Assist is a separately invoked pilot (see README setup). Its button is disabled
+unless a project ID is saved and a launch environment API key is available.
+It sends only on explicit confirmation and returns an editable extraction draft,
+not prices or layouts. PO-number-only review copies an existing order and
+changes only the number. Whole-order review validates exact master-list
+customers and SKUs before using the existing enrichment and export pipeline.
+
 ## Important Source Files
 
 - Application shell and dialogs:

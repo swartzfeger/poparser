@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,6 +28,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.jay.parser.ai.AiAssistSettings
 import com.jay.parser.masterdata.MasterDataImportResult
 import com.jay.parser.masterdata.MasterDataStore
 import com.jay.parser.packaging.PackagingDataImportResult
@@ -34,7 +39,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 
 private const val APP_NAME = "PO Parser"
-private const val APP_VERSION = "1.9.6"
+private const val APP_VERSION = "2.0.0"
 private const val APP_VENDOR = "Jay Swartzfeger"
 private const val APP_COPYRIGHT = "© 2026 Precision Laboratories"
 
@@ -64,6 +69,8 @@ fun main() = application {
         var noShipTo by remember { mutableStateOf(false) }
         var noInvoiceNote by remember { mutableStateOf(false) }
         var roundUpToNearestCent by remember { mutableStateOf(true) }
+        var aiProjectId by remember { mutableStateOf(AiAssistSettings.loadProjectId()) }
+        val aiApiKey = remember { System.getenv(AiAssistSettings.KEY_ENV).orEmpty() }
         var masterListMessage by remember { mutableStateOf("") }
         var masterListImportResult by remember { mutableStateOf<MasterDataImportResult?>(null) }
         var masterListIsImporting by remember { mutableStateOf(false) }
@@ -78,7 +85,9 @@ fun main() = application {
                         noShipVia = noShipVia,
                         noShipTo = noShipTo,
                         noInvoiceNote = noInvoiceNote,
-                        roundUpToNearestCent = roundUpToNearestCent
+                        roundUpToNearestCent = roundUpToNearestCent,
+                        aiProjectId = aiProjectId,
+                        aiApiKey = aiApiKey
                     )
 
                     Column(
@@ -153,11 +162,16 @@ fun main() = application {
                     }
 
                     if (showSettings) {
+                        var draftProjectId by remember { mutableStateOf(aiProjectId) }
+                        var aiSettingsError by remember { mutableStateOf(false) }
                         AlertDialog(
                             onDismissRequest = { showSettings = false },
                             title = { Text("Settings") },
                             text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Column(
+                                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
                                     Text(
                                         text = "Export options",
                                         color = MaterialTheme.colorScheme.onSurface
@@ -230,10 +244,45 @@ fun main() = application {
                                             )
                                         }
                                     }
+                                    Text("AI Assist (pilot)")
+                                    val project = draftProjectId.trim()
+                                    val invalidId = project.isNotBlank() && !AiAssistSettings.isValidProjectId(project)
+                                    OutlinedTextField(
+                                        value = draftProjectId,
+                                        onValueChange = { draftProjectId = it.take(156); aiSettingsError = false },
+                                        label = { Text("OpenAI API project ID") },
+                                        placeholder = { Text("proj_…") },
+                                        singleLine = true,
+                                        isError = invalidId || aiSettingsError,
+                                        supportingText = {
+                                            Text(when {
+                                                aiSettingsError -> "The project ID could not be saved."
+                                                invalidId -> "Enter a project ID beginning with proj_."
+                                                project.isBlank() -> "AI Assist is off. Clear this field any time to turn it off again."
+                                                !AiAssistSettings.hasApiKey(aiApiKey) -> "Also set OPENAI_API_KEY in the app’s launch environment and restart."
+                                                else -> "API key detected in the launch environment. The connection is checked when you send a PO."
+                                            })
+                                        }
+                                    )
                                 }
                             },
                             confirmButton = {
-                                TextButton(onClick = { showSettings = false }) {
+                                TextButton(
+                                    enabled = draftProjectId.isBlank() || AiAssistSettings.isValidProjectId(draftProjectId.trim()),
+                                    onClick = {
+                                        val project = draftProjectId.trim()
+                                        if (project != aiProjectId) {
+                                            try {
+                                                AiAssistSettings.saveProjectId(project)
+                                                aiProjectId = project
+                                            } catch (_: Exception) {
+                                                aiSettingsError = true
+                                                return@TextButton
+                                            }
+                                        }
+                                        showSettings = false
+                                    }
+                                ) {
                                     Text("OK")
                                 }
                             }

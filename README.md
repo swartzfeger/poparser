@@ -17,6 +17,30 @@ in your IDE’s toolbar or run it directly from the terminal:
 
 ---
 
+### AI Assist pilot (off by default)
+
+AI Assist is for a single PDF or XLSX purchase order. It only sends data when
+the operator clicks **Send to OpenAI**. The regular parser and export work
+offline as before. In Settings, clearing the OpenAI project ID turns AI Assist
+off again.
+
+For an authorized pilot, use a dedicated OpenAI API project and provide its
+API key to the process as `OPENAI_API_KEY` through the local launch environment.
+Restart the app and save the matching `proj_…` ID in **Settings → AI Assist**.
+Only the project ID is saved in desktop preferences. A ChatGPT password or
+subscription is not used. Do not bundle a key with a release or paste one
+into issues, screenshots, or logs. Use an authenticated backend holding the
+project key before offering this to a wider client deployment.
+
+Choose **PO number only** to change just that field on a locally parsed
+order, or **Whole order** to review an editable draft. Review the resolved
+order before applying. Customer and SKU validation, pricing, discounts,
+unit conversions, and Sage export are local. Nothing is exported automatically.
+The PDF (or visible workbook cell data) and optional hint leave the device;
+get permission to send the purchase order before using this feature.
+
+---
+
 ### Build Windows installers from GitHub
 
 Go to **Actions → Build Windows Installers → Run workflow** after the workflow

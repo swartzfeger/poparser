@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
+import com.jay.parser.ai.AiAssistClient
+import com.jay.parser.ai.AiAssistSettings
+import com.jay.parser.ai.reviewAiDraft
 import com.jay.parser.export.SageCsvExporter
 import com.jay.parser.models.ExportOrder
 import com.jay.parser.parser.InactiveCustomerException
@@ -85,10 +88,15 @@ fun FrameWindowScope.MainScreen(
     noShipVia: Boolean,
     noShipTo: Boolean,
     noInvoiceNote: Boolean,
-    roundUpToNearestCent: Boolean
+    roundUpToNearestCent: Boolean,
+    aiProjectId: String = "",
+    aiApiKey: String = ""
 ) {
     val queuedFiles = remember { mutableStateListOf<File>() }
-    var parsedOrders by remember { mutableStateOf<List<ExportOrder>>(emptyList()) }
+    var parsedResults by remember { mutableStateOf<List<Pair<File, ExportOrder>>>(emptyList()) }
+    val parsedOrders = parsedResults.map { it.second }
+    var showAiAssist by remember { mutableStateOf(false) }
+    var isParsing by remember { mutableStateOf(false) }
     var uiState by remember { mutableStateOf(UiState()) }
     var inactiveCustomerMessage by remember { mutableStateOf<String?>(null) }
     var isDragOver by remember { mutableStateOf(false) }
@@ -96,6 +104,8 @@ fun FrameWindowScope.MainScreen(
     val enricher = remember { OrderEnricher() }
     val exporter = remember { SageCsvExporter() }
     val clipboard = LocalClipboardManager.current
+    fun resultsFor(file: File): List<ExportOrder> =
+        parsedResults.filter { it.first.absoluteFile.normalize() == file.absoluteFile.normalize() }.map { it.second }
 
     // ==================== MACOS RAINBOW CURSOR HELPERS ====================
     fun setBusyCursor() {
@@ -133,7 +143,7 @@ fun FrameWindowScope.MainScreen(
 
         if (newFiles.isNotEmpty()) {
             queuedFiles.addAll(newFiles)
-            parsedOrders = emptyList()
+            parsedResults = emptyList()
             uiState = UiState(
                 status = "Ready",
                 message = "${queuedFiles.size} file(s) queued."
@@ -442,12 +452,15 @@ fun FrameWindowScope.MainScreen(
                         },
                         onClear = {
                             queuedFiles.clear()
-                            parsedOrders = emptyList()
+                            parsedResults = emptyList()
                             inactiveCustomerMessage = null
                             uiState = UiState()
                         },
                         onParse = {
-                            if (queuedFiles.isEmpty()) return@ActionRow
+                            if (queuedFiles.isEmpty() || isParsing) return@ActionRow
+                            val filesToParse = queuedFiles.toList()
+                            isParsing = true
+                            uiState = UiState(status = "Processing", message = "Starting parse of ${filesToParse.size} file(s)...")
 
                             // IMMEDIATELY set the cursor on the UI thread
                             setBusyCursor()
@@ -457,25 +470,16 @@ fun FrameWindowScope.MainScreen(
                                 val startTime = System.currentTimeMillis()
 
                                 try {
-                                    // All UI updates must go through invokeLater
-                                    SwingUtilities.invokeLater {
-                                        inactiveCustomerMessage = null
-                                        uiState = UiState(
-                                            status = "Processing",
-                                            message = "Starting parse of ${queuedFiles.size} file(s)..."
-                                        )
-                                    }
-
-                                    val results = mutableListOf<ExportOrder>()
+                                    val results = mutableListOf<Pair<File, ExportOrder>>()
                                     val inactiveCustomers = linkedSetOf<String>()
 
-                                    queuedFiles.forEachIndexed { index, file ->
+                                    filesToParse.forEachIndexed { index, file ->
                                         val fileNum = index + 1
 
                                         SwingUtilities.invokeLater {
                                             uiState = UiState(
                                                 status = "Processing",
-                                                message = "Parsing file $fileNum/${queuedFiles.size}: ${file.name}..."
+                                                message = "Parsing file $fileNum/${filesToParse.size}: ${file.name}..."
                                             )
                                         }
 
@@ -488,7 +492,7 @@ fun FrameWindowScope.MainScreen(
                                         parsedOrdersList.forEach { parsed ->
                                             try {
                                                 val enriched = enricher.enrich(file.name, parsed)
-                                                results.add(enriched)
+                                                results.add(file to enriched)
                                             } catch (e: InactiveCustomerException) {
                                                 inactiveCustomers.add(e.customerName)
                                                 println("Blocked inactive customer order from ${file.name}: ${e.message}")
@@ -502,7 +506,9 @@ fun FrameWindowScope.MainScreen(
                                     val elapsedSeconds = (System.currentTimeMillis() - startTime) / 1000.0
 
                                     SwingUtilities.invokeLater {
-                                        parsedOrders = results
+                                        parsedResults = results
+                                        isParsing = false
+                                        inactiveCustomerMessage = null
                                         if (inactiveCustomers.isNotEmpty()) {
                                             inactiveCustomerMessage = inactiveCustomers.joinToString("\n\n") { customerName ->
                                                 InactiveCustomerException(customerName).message.orEmpty()
@@ -514,13 +520,14 @@ fun FrameWindowScope.MainScreen(
                                         } else {
                                             uiState = UiState(
                                                 status = "Complete",
-                                                message = "Successfully parsed ${results.size} orders from ${queuedFiles.size} files in ${"%.2f".format(elapsedSeconds)}s."
+                                                message = "Successfully parsed ${results.size} orders from ${filesToParse.size} files in ${"%.2f".format(elapsedSeconds)}s."
                                             )
                                         }
                                         resetCursor()
                                     }
                                 } catch (e: Exception) {
                                     SwingUtilities.invokeLater {
+                                        isParsing = false
                                         uiState = UiState(
                                             status = "Error",
                                             message = "Parsing failed: ${e.message ?: "Unknown error"}"
@@ -531,6 +538,8 @@ fun FrameWindowScope.MainScreen(
                                 }
                             }.start()
                         },
+                        aiAssistEnabled = AiAssistSettings.isConfigured(aiProjectId, aiApiKey) && !isParsing,
+                        onAiAssist = { showAiAssist = true },
                         onExport = {
                             if (parsedOrders.isEmpty()) {
                                 uiState = UiState(
@@ -582,7 +591,7 @@ fun FrameWindowScope.MainScreen(
                                 files = queuedFiles,
                                 onRemove = { index ->
                                     queuedFiles.removeAt(index)
-                                    parsedOrders = emptyList()
+                                    parsedResults = emptyList()
                                     uiState = UiState(
                                         status = if (queuedFiles.isEmpty()) "Idle" else "Ready",
                                         message = if (queuedFiles.isEmpty()) {
@@ -610,6 +619,35 @@ fun FrameWindowScope.MainScreen(
                     }
                 }
             }
+        }
+
+        if (showAiAssist && AiAssistSettings.isConfigured(aiProjectId, aiApiKey)) {
+            AiAssistDialog(
+                projectId = aiProjectId,
+                apiKey = aiApiKey,
+                initialFile = queuedFiles.filter(AiAssistClient::supports).singleOrNull(),
+                findExisting = ::resultsFor,
+                chooseFile = {
+                    val picker = FileDialog(window, "Choose a PDF or XLSX Purchase Order", FileDialog.LOAD)
+                    picker.setFilenameFilter { _, name -> AiAssistClient.supports(File(name)) }
+                    picker.isVisible = true
+                    picker.files.singleOrNull()?.takeIf(AiAssistClient::supports)
+                },
+                review = { file, mode, draft, existing -> reviewAiDraft(file, mode, draft, existing, enricher) },
+                onApply = { file, order ->
+                    val source = file.absoluteFile.normalize()
+                    val updated = file to order
+                    if (parsedResults.any { it.first.absoluteFile.normalize() == source }) {
+                        parsedResults = parsedResults.map { if (it.first.absoluteFile.normalize() == source) updated else it }
+                    } else {
+                        parsedResults = parsedResults + updated
+                    }
+                    if (queuedFiles.none { it.absoluteFile.normalize() == source }) queuedFiles.add(file)
+                    showAiAssist = false
+                    uiState = UiState("Complete", "Reviewed AI Assist order added: ${order.orderNumber}.")
+                },
+                onClose = { showAiAssist = false }
+            )
         }
 
         inactiveCustomerMessage?.let { message ->
@@ -706,6 +744,8 @@ private fun ActionRow(
     onChooseFiles: () -> Unit,
     onClear: () -> Unit,
     onParse: () -> Unit,
+    aiAssistEnabled: Boolean,
+    onAiAssist: () -> Unit,
     onExport: () -> Unit
 ) {
     Row(
@@ -724,6 +764,10 @@ private fun ActionRow(
 
         Button(onClick = onParse) {
             Text("Parse Files")
+        }
+
+        OutlinedButton(onClick = onAiAssist, enabled = aiAssistEnabled) {
+            Text("AI Assist")
         }
 
         Button(onClick = onExport) {
