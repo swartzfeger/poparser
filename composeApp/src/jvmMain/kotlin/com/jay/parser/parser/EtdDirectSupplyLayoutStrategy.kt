@@ -163,39 +163,34 @@ class EtdDirectSupplyLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
 
     private fun parseItems(lines: List<String>) = buildList {
         val seen = mutableSetOf<String>()
+        var rowPattern = LEGACY_ITEM_ROW
 
         for (i in lines.indices) {
             val normalized = lines[i].replace(Regex("""\s+"""), " ").trim()
+            when (compact(normalized)) {
+                "MPNITEMDESCRIPTIONQTYRATEAMOUNT" -> {
+                    rowPattern = LEGACY_ITEM_ROW
+                    continue
+                }
+                "MPNITEMDESCRIPTIONQTYRATERCVDAMOUNT", "MPNITEMDESCRIPTIONQTYRATERECEIVEDAMOUNT" -> {
+                    rowPattern = RECEIVED_ITEM_ROW
+                    continue
+                }
+            }
 
-            val match = Regex(
-                """^(PER-100-1V-)\s*([A-Z0-9-]+)\s+(.+?)\s+(\d+(?:,\d{3})?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$""",
-                RegexOption.IGNORE_CASE
-            ).find(normalized) ?: continue
-
-            val skuBase = match.groupValues[1].trim()
-            val codeAfterBase = match.groupValues[2].trim()
-            val description = match.groupValues[3].trim()
-            val quantity = match.groupValues[4].replace(",", "").toDoubleOrNull()
-            val unitPrice = match.groupValues[5].replace(",", "").toDoubleOrNull()
+            val match = rowPattern.matchEntire(normalized) ?: continue
+            val (skuStart, description, qtyText, rateText) = match.destructured
+            val quantity = qtyText.replace(",", "").toDoubleOrNull()
+            val unitPrice = rateText.replace(",", "").toDoubleOrNull()
 
             if (quantity == null || unitPrice == null) continue
 
-            // ETD layout:
-            // PER-100-1V- CC1002 Liquid Sample Test Strips, 100ct 450 9.90 4,455.00
-            // 100
-            //
-            // The real SKU is PER-100-1V-100, not PER-100-1V-CC1002.
-            val nextLine = lines.getOrNull(i + 1)
-                ?.replace(Regex("""\s+"""), " ")
-                ?.trim()
-                .orEmpty()
-
-            val sku = when {
-                nextLine.matches(Regex("""^\d{2,4}$""")) ->
-                    normalizeSku("$skuBase$nextLine")
-                else ->
-                    normalizeSku(skuBase + codeAfterBase)
-            }
+            // The narrower MPN column wraps the same SKU earlier: ...-1 / V-100
+            // rather than ...-1V- / 100. The adjacent Item code is not the suffix.
+            val fullSku = if (COMPLETE_MPN.matches(skuStart)) skuStart
+                else skuStart + lines.getOrNull(i + 1).orEmpty().trim()
+            if (!COMPLETE_MPN.matches(fullSku)) continue
+            val sku = normalizeSku(fullSku.uppercase())
 
             val finalDescription = ItemMapper.getItemDescription(sku).ifBlank { description }
 
@@ -236,6 +231,19 @@ class EtdDirectSupplyLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
 
     private fun compact(value: String): String {
         return value.uppercase().replace(Regex("""[^A-Z0-9]"""), "")
+    }
+
+    private companion object {
+        val COMPLETE_MPN = Regex("""PER-100-1V-\d{2,4}""", RegexOption.IGNORE_CASE)
+        const val ITEM_START = """(PER-100-(?:1V-\d{2,4}|1V-|1))\s+[A-Z0-9-]+\s+(.+?)"""
+        const val QUANTITY_AND_RATE = """\s+(\d[\d,]*)\s+([\d,]+\.\d{2})"""
+        const val AMOUNT = """\s+[\d,]+\.\d{2}"""
+        val LEGACY_ITEM_ROW = Regex(ITEM_START + QUANTITY_AND_RATE + AMOUNT, RegexOption.IGNORE_CASE)
+        // Received is optional on these forms, but never supplies the ordered quantity.
+        val RECEIVED_ITEM_ROW = Regex(
+            ITEM_START + QUANTITY_AND_RATE + """(?:\s+[\d,]+(?:\.\d+)?)?""" + AMOUNT,
+            RegexOption.IGNORE_CASE
+        )
     }
 
     private data class ShipToBlock(
