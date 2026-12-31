@@ -68,7 +68,12 @@ class CardiganLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
 
     private fun parseItems(lines: List<String>): List<ParsedPdfItem> {
         return lines.mapNotNull { line ->
-            val match = ITEM_ROW_PATTERN.find(line.trim()) ?: return@mapNotNull null
+            // Cardigan can leave the U/MEASURE cell empty on a product row.
+            // Prefer an explicit unit, but don't mistake the description's STRIPS/VIAL for one.
+            val withUom = ITEM_ROW_PATTERN.matchEntire(line.trim())
+            val match = withUom
+                ?: ITEM_ROW_WITHOUT_UOM_PATTERN.matchEntire(line.trim())
+                ?: return@mapNotNull null
             val rawSku = match.groupValues[1].uppercase()
             if (rawSku in NON_PRODUCT_SKUS) return@mapNotNull null
 
@@ -76,10 +81,10 @@ class CardiganLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
             val description = ItemMapper.getItemDescription(sku)
             if (description.isBlank()) return@mapNotNull null
 
-            val quantity = match.groupValues[3].toDoubleOrNull() ?: return@mapNotNull null
-            val unitPrice = match.groupValues[4]
-                .replace(",", "")
-                .toDoubleOrNull()
+            val quantity = match.groups["quantity"]?.value?.toDoubleOrNull() ?: return@mapNotNull null
+            val unitPrice = match.groups["price"]?.value
+                ?.replace(",", "")
+                ?.toDoubleOrNull()
                 ?: return@mapNotNull null
 
             item(
@@ -87,7 +92,7 @@ class CardiganLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
                 description = description,
                 quantity = quantity,
                 unitPrice = unitPrice,
-                uom = match.groupValues[2].uppercase()
+                uom = withUom?.groupValues?.get(2)?.uppercase()
             )
         }
     }
@@ -141,9 +146,9 @@ class CardiganLayoutStrategy : BaseLayoutStrategy(), LayoutStrategy {
             """\bPO\s*NO\.?\s*:\s*(\d+)\b""",
             RegexOption.IGNORE_CASE
         )
-        val ITEM_ROW_PATTERN = Regex(
-            """^\d+\s+([A-Z0-9-]+)(?:\s+.*?)?\s+(VIAL|UNIT)\s+(\d+(?:\.\d+)?)\s+\$([\d,.]+)\s+\$[\d,.]+$""",
-            RegexOption.IGNORE_CASE
-        )
+        const val ITEM_PREFIX = """\d+\s+([A-Z0-9-]+)(?:\s+.*?)?"""
+        const val ITEM_PRICING = """\s+(?<quantity>\d+(?:\.\d+)?)\s+\$(?<price>[\d,.]+)\s+\$[\d,.]+"""
+        val ITEM_ROW_PATTERN = Regex(ITEM_PREFIX + """\s+(VIAL|UNIT)""" + ITEM_PRICING, RegexOption.IGNORE_CASE)
+        val ITEM_ROW_WITHOUT_UOM_PATTERN = Regex(ITEM_PREFIX + ITEM_PRICING, RegexOption.IGNORE_CASE)
     }
 }
