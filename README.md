@@ -43,16 +43,28 @@ get permission to send the purchase order before using this feature.
 
 ### Build Windows installers from GitHub
 
+1. Commit and push the version to `main`. On the Mac, run `./build-mac.sh`
+   with Node.js and an authenticated GitHub CLI (`gh auth login`). After a
+   successful DMG build, the script creates or reuses the unpublished draft
+   for that exact commit and prints its link. It does not upload the DMG or
+   push commits. Use `./build-mac.sh --local-only` to skip GitHub entirely.
+2. Run **Build Windows Installers** on `main` with the draft option checked
+   to attach the EXE and MSI to that draft. Run it before moving `main` to the
+   next release commit. If no draft exists, the action can create one.
+3. Review the draft and both installers under **Releases**, then publish it
+   manually.
+
 Go to **Actions → Build Windows Installers → Run workflow** after the workflow
 is on the default branch. It uses the existing Gradle packaging tasks on
 Windows x64 with Java 21 and WiX. No macOS installer is built.
 
 - Leave the draft option unchecked to build only. Download the EXE, MSI, and
   `release-notes.md` from the run's **Artifacts** section within seven days.
-- Check the draft option to create a GitHub Release draft with both installers.
-  Review and publish it under **Releases**. The `POParserVX.Y.Z` tag targets the
-  built commit and is created when the draft is published. The workflow will
-  not replace an existing tag or release.
+- The draft option only updates an unpublished draft targeting the built
+  commit. It leaves existing notes and attachments in place. The
+  `POParserVX.Y.Z` tag is created when the draft is published. If you supply a
+  support date to the Windows action, it goes in the artifact notes and in a
+  new draft, but does not overwrite notes on an existing draft.
 
 The installer and About box versions must agree. Notes include commit subjects
 since the previous reachable `POParserV` tag. The Supported Customers date

@@ -446,9 +446,11 @@ that had not been added to Git.
 
 The manual **Build Windows Installers** workflow runs the existing EXE/MSI
 packaging tasks on GitHub's Windows x64 runner. It uploads both installers
-and generated notes as build artifacts. An optional, separate job attaches
-the installers to an unpublished GitHub Release draft for the exact build
-commit. See the README for the run steps and the supported layout roster.
+and generated notes as build artifacts. After a successful Mac build,
+`./build-mac.sh` can create the unpublished draft for the committed and pushed
+`main` revision (use `--local-only` to skip GitHub). The workflow's optional
+draft job attaches installers to that draft if it targets the same commit,
+or creates one if none exists. Publishing is manual. See the README for setup.
 
 GitHub Releases are used to distribute the application:
 
